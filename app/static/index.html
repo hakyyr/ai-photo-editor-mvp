@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI 修图 MVP</title>
+    <style>
+      :root {
+        --bg: #f4efe8;
+        --panel: rgba(255, 250, 244, 0.92);
+        --line: #d9c9b4;
+        --text: #2b241c;
+        --accent: #d46a2e;
+        --accent-dark: #9f4313;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: "Segoe UI", "PingFang SC", sans-serif;
+        color: var(--text);
+        background:
+          radial-gradient(circle at top left, rgba(212, 106, 46, 0.14), transparent 28%),
+          linear-gradient(135deg, #f8f2ea, #efe1cd);
+        min-height: 100vh;
+      }
+
+      .wrap {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 32px 20px 56px;
+      }
+
+      .hero {
+        margin-bottom: 24px;
+      }
+
+      h1 {
+        margin: 0 0 10px;
+        font-size: clamp(32px, 5vw, 54px);
+        line-height: 1.05;
+      }
+
+      .sub {
+        margin: 0;
+        font-size: 16px;
+        max-width: 680px;
+        color: rgba(43, 36, 28, 0.78);
+      }
+
+      .panel {
+        border: 1px solid var(--line);
+        border-radius: 24px;
+        background: var(--panel);
+        backdrop-filter: blur(14px);
+        box-shadow: 0 18px 60px rgba(56, 31, 9, 0.08);
+      }
+
+      .composer {
+        display: grid;
+        gap: 20px;
+        padding: 22px;
+      }
+
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 8px;
+      }
+
+      input[type="file"],
+      textarea {
+        width: 100%;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: #fffaf4;
+        padding: 14px 16px;
+        font: inherit;
+      }
+
+      textarea {
+        min-height: 132px;
+        resize: vertical;
+      }
+
+      button {
+        width: 100%;
+        border: none;
+        border-radius: 16px;
+        padding: 15px 18px;
+        font: inherit;
+        font-weight: 700;
+        color: white;
+        background: linear-gradient(135deg, var(--accent), var(--accent-dark));
+        cursor: pointer;
+      }
+
+      button:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
+
+      .status {
+        min-height: 24px;
+        margin-top: 10px;
+        font-size: 14px;
+      }
+
+      .gallery {
+        display: grid;
+        gap: 20px;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        margin-top: 26px;
+      }
+
+      .card {
+        padding: 16px;
+      }
+
+      .card h2 {
+        margin: 0 0 12px;
+        font-size: 18px;
+      }
+
+      .stage {
+        aspect-ratio: 1 / 1;
+        border-radius: 18px;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        background: linear-gradient(135deg, #eadbc6, #fbf6ee);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .stage img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+
+      .placeholder {
+        padding: 20px;
+        text-align: center;
+        color: rgba(43, 36, 28, 0.62);
+      }
+
+      .prompt-view {
+        margin-top: 16px;
+        padding: 14px;
+        border-radius: 16px;
+        background: rgba(255, 247, 238, 0.8);
+        border: 1px solid var(--line);
+        white-space: pre-wrap;
+      }
+
+      @media (max-width: 640px) {
+        .wrap {
+          padding: 20px 14px 40px;
+        }
+
+        .composer {
+          padding: 16px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <section class="hero">
+        <h1>上传一张图，给一句话，直接开始修</h1>
+        <p class="sub">
+          这是最小功能闭环版本：上传图片、输入修图指令、调用模型处理，然后返回结果图。
+        </p>
+      </section>
+
+      <section class="panel composer">
+        <div>
+          <label for="image">选择图片</label>
+          <input id="image" type="file" accept="image/png,image/jpeg,image/webp" />
+        </div>
+
+        <div>
+          <label for="prompt">修图指令</label>
+          <textarea
+            id="prompt"
+            placeholder="例如：把背景改成干净的白色摄影棚风格，并保留主体细节与光影自然。"
+          ></textarea>
+        </div>
+
+        <div>
+          <button id="submit">开始修图</button>
+          <div class="status" id="status"></div>
+        </div>
+      </section>
+
+      <section class="gallery">
+        <article class="panel card">
+          <h2>原图</h2>
+          <div class="stage" id="inputStage">
+            <div class="placeholder">还没有上传图片</div>
+          </div>
+        </article>
+
+        <article class="panel card">
+          <h2>结果图</h2>
+          <div class="stage" id="outputStage">
+            <div class="placeholder">结果会显示在这里</div>
+          </div>
+          <div class="prompt-view" id="promptView">本次指令会显示在这里</div>
+        </article>
+      </section>
+    </main>
+
+    <script>
+      const imageInput = document.getElementById("image");
+      const promptInput = document.getElementById("prompt");
+      const submitButton = document.getElementById("submit");
+      const statusView = document.getElementById("status");
+      const inputStage = document.getElementById("inputStage");
+      const outputStage = document.getElementById("outputStage");
+      const promptView = document.getElementById("promptView");
+
+      function setStage(stage, src, alt) {
+        stage.innerHTML = "";
+        const img = document.createElement("img");
+        img.src = src;
+        img.alt = alt;
+        stage.appendChild(img);
+      }
+
+      function setStatus(message, isError = false) {
+        statusView.textContent = message;
+        statusView.style.color = isError ? "#b42318" : "#2b241c";
+      }
+
+      imageInput.addEventListener("change", () => {
+        const file = imageInput.files?.[0];
+        if (!file) return;
+        const objectUrl = URL.createObjectURL(file);
+        setStage(inputStage, objectUrl, "uploaded image");
+      });
+
+      submitButton.addEventListener("click", async () => {
+        const file = imageInput.files?.[0];
+        const prompt = promptInput.value.trim();
+
+        if (!file) {
+          setStatus("请先选择一张图片。", true);
+          return;
+        }
+
+        if (!prompt) {
+          setStatus("请先输入修图指令。", true);
+          return;
+        }
+
+        submitButton.disabled = true;
+        setStatus("正在调用模型修图，这一步可能需要几十秒...");
+        promptView.textContent = prompt;
+        outputStage.innerHTML = '<div class="placeholder">模型处理中...</div>';
+
+        const formData = new FormData();
+        formData.append("image", file);
+        formData.append("prompt", prompt);
+
+        try {
+          const response = await fetch("/api/edit", {
+            method: "POST",
+            body: formData,
+          });
+
+          const data = await response.json();
+          if (!response.ok) {
+            throw new Error(data.detail || "修图失败");
+          }
+
+          setStage(inputStage, data.input_image_url, "input image");
+          setStage(outputStage, data.output_image_url, "edited image");
+          setStatus("修图完成。");
+        } catch (error) {
+          outputStage.innerHTML = '<div class="placeholder">结果生成失败</div>';
+          setStatus(error.message || "修图失败，请稍后重试。", true);
+        } finally {
+          submitButton.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>
